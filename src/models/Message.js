@@ -36,4 +36,20 @@ const messageSchema = new mongoose.Schema(
   }
 );
 
-module.exports = mongoose.model("Message", messageSchema);
+// Index for message history
+messageSchema.index({
+  conversation: 1,
+  createdAt: 1,
+});
+
+// Index for unread message count
+messageSchema.index({
+  conversation: 1,
+  seen: 1,
+  sender: 1,
+});
+
+module.exports = mongoose.model(
+  "Message",
+  messageSchema
+);

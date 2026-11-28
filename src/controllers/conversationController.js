@@ -1,10 +1,14 @@
 const Conversation = require("../models/Conversation");
+const Message = require("../models/Message");
+
+// ============================================
+// 1. CREATE OR GET EXISTING CONVERSATION
+// ============================================
 
 const createConversation = async (req, res) => {
   try {
     const { userId } = req.body;
 
-    // Logged-in user comes from JWT middleware
     const currentUserId = req.userId;
 
     if (!userId) {
@@ -15,7 +19,7 @@ const createConversation = async (req, res) => {
     }
 
     // Don't allow chatting with yourself
-    if (currentUserId.toString() === userId.toString()) {
+    if (String(currentUserId) === String(userId)) {
       return res.status(400).json({
         success: false,
         message: "You cannot create a conversation with yourself",
@@ -26,8 +30,14 @@ const createConversation = async (req, res) => {
     const existingConversation = await Conversation.findOne({
       participants: {
         $all: [currentUserId, userId],
+        $size: 2,
       },
-    }).populate("participants", "name email profilePicture status");
+    })
+      .populate(
+        "participants",
+        "name email profilePicture status isOnline lastSeen"
+      )
+      .populate("lastMessage");
 
     if (existingConversation) {
       return res.status(200).json({
@@ -42,44 +52,88 @@ const createConversation = async (req, res) => {
       participants: [currentUserId, userId],
     });
 
-    // Get user information
+    // Get participant information
     const populatedConversation = await conversation.populate(
       "participants",
-      "name email profilePicture status"
+      "name email profilePicture status isOnline lastSeen"
     );
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Conversation created successfully",
       conversation: populatedConversation,
     });
-  } catch (error) {
-    console.error("Create conversation error:", error.message);
 
-    res.status(500).json({
+  } catch (error) {
+    console.error(
+      "Create conversation error:",
+      error.message
+    );
+
+    return res.status(500).json({
       success: false,
       message: "Server error",
     });
   }
 };
 
+// ============================================
+// 2. GET MY RECENT CONVERSATIONS
+// ============================================
+
 const getMyConversations = async (req, res) => {
   try {
+    const currentUserId = req.userId;
+
+    // Fetch all conversations of logged-in user
     const conversations = await Conversation.find({
-      participants: req.userId,
+      participants: currentUserId,
     })
-      .populate("participants", "name email profilePicture status isOnline")
-      .sort({ updatedAt: -1 });
+      .populate(
+        "participants",
+        "name email profilePicture status isOnline lastSeen"
+      )
+      .populate({
+        path: "lastMessage",
+        select: "text sender messageType seen createdAt",
+      })
+      .sort({ updatedAt: -1 })
+      .lean();
 
-    res.status(200).json({
+    // Calculate unread messages
+    const conversationsWithUnreadCount = await Promise.all(
+      conversations.map(async (conversation) => {
+
+        const unreadCount = await Message.countDocuments({
+          conversation: conversation._id,
+
+          sender: {
+            $ne: currentUserId,
+          },
+
+          seen: false,
+        });
+
+        return {
+          ...conversation,
+          unreadCount,
+        };
+      })
+    );
+
+    return res.status(200).json({
       success: true,
-      count: conversations.length,
-      conversations,
+      count: conversationsWithUnreadCount.length,
+      conversations: conversationsWithUnreadCount,
     });
-  } catch (error) {
-    console.error("Get conversations error:", error.message);
 
-    res.status(500).json({
+  } catch (error) {
+    console.error(
+      "Get conversations error:",
+      error.message
+    );
+
+    return res.status(500).json({
       success: false,
       message: "Server error",
     });

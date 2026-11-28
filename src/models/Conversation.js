@@ -21,4 +21,13 @@ const conversationSchema = new mongoose.Schema(
   }
 );
 
-module.exports = mongoose.model("Conversation", conversationSchema);
+// Index for fetching recent conversations
+conversationSchema.index({
+  participants: 1,
+  updatedAt: -1,
+});
+
+module.exports = mongoose.model(
+  "Conversation",
+  conversationSchema
+);

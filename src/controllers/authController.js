@@ -2,6 +2,7 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
+// ================= REGISTER USER =================
 const registerUser = async (req, res) => {
     try {
         const { name, email, password } = req.body;
@@ -50,6 +51,8 @@ const registerUser = async (req, res) => {
 };
 
 
+// ================= GET USER BY ID =================
+const getUserById = async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -75,6 +78,9 @@ const registerUser = async (req, res) => {
         });
     }
 };
+
+
+// ================= GET ALL USERS =================
 const getAllUsers = async (req, res) => {
     try {
         const users = await User.find().select("-password");
@@ -88,12 +94,14 @@ const getAllUsers = async (req, res) => {
         console.error("Get all users error:", error.message);
 
         res.status(500).json({
-         const getUserById = async (req, res) => {   success: false,
+            success: false,
             message: "Server error",
         });
     }
 };
 
+
+// ================= LOGIN USER =================
 const loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -129,7 +137,7 @@ const loginUser = async (req, res) => {
             });
         }
 
-        // Successful login
+        // Generate JWT token
         const token = jwt.sign(
             { userId: user._id },
             process.env.JWT_SECRET,
@@ -158,33 +166,35 @@ const loginUser = async (req, res) => {
     }
 };
 
+
+// ================= GET CURRENT USER =================
 const getMe = async (req, res) => {
-  try {
-    const user = await User.findById(req.userId).select("-password");
+    try {
+        const user = await User.findById(req.userId).select("-password");
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found",
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            user,
+        });
+    } catch (error) {
+        console.error("Get me error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Server error",
+        });
     }
-
-    res.status(200).json({
-      success: true,
-      user,
-    });
-  } catch (error) {
-    console.error("Get me error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
-  }
 };
 
 
-
+// ================= EXPORTS =================
 module.exports = {
     registerUser,
     getUserById,

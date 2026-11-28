@@ -1,3 +1,4 @@
+
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 
@@ -12,6 +13,47 @@ const initializeSocket = (server) => {
       methods: ["GET", "POST"],
     },
   });
+
+  // ============================================
+  // HELPER: PERSONAL USER ROOM
+  // ============================================
+
+  const getUserRoom = (userId) => {
+    return `user:${userId}`;
+  };
+
+  // ============================================
+  // HELPER: NOTIFY CONVERSATION PARTICIPANTS
+  // ============================================
+
+  const notifyConversationUpdate = (conversation) => {
+    conversation.participants.forEach((participant) => {
+      const participantId =
+        participant._id || participant;
+
+      io.to(getUserRoom(participantId)).emit(
+        "conversation:updated",
+        {
+          conversationId: String(conversation._id),
+        }
+      );
+    });
+  };
+
+  // ============================================
+  // HELPER: VERIFY CONVERSATION PARTICIPANT
+  // ============================================
+
+  const isConversationParticipant = (
+    conversation,
+    userId
+  ) => {
+    return conversation.participants.some(
+      (participant) =>
+        String(participant._id || participant) ===
+        String(userId)
+    );
+  };
 
   // ============================================
   // SOCKET AUTHENTICATION
@@ -32,9 +74,14 @@ const initializeSocket = (server) => {
         process.env.JWT_SECRET
       );
 
-      socket.userId = decoded.userId;
+      if (!decoded.userId) {
+        return next(new Error("Invalid user"));
+      }
+
+      socket.userId = String(decoded.userId);
 
       next();
+
     } catch (error) {
       console.error(
         "Socket authentication failed:",
@@ -48,39 +95,52 @@ const initializeSocket = (server) => {
   });
 
   // ============================================
-  // CONNECTION
+  // SOCKET CONNECTION
   // ============================================
 
-  io.on("connection", async (socket) => {
+  io.on("connection", (socket) => {
+
     console.log(
       `🟢 User connected: ${socket.userId} | Socket: ${socket.id}`
+    );
+
+    // ==========================================
+    // JOIN PERSONAL USER ROOM
+    // ==========================================
+
+    const userRoom = getUserRoom(socket.userId);
+
+    socket.join(userRoom);
+
+    console.log(
+      `👤 Joined personal room: ${userRoom}`
     );
 
     // ==========================================
     // MARK USER ONLINE
     // ==========================================
 
-    try {
-      await User.findByIdAndUpdate(
-        socket.userId,
-        {
-          isOnline: true,
-          lastSeen: null,
-        }
-      );
+    const markUserOnline = async () => {
+      try {
+        await User.findByIdAndUpdate(
+          socket.userId,
+          {
+            isOnline: true,
+            lastSeen: null,
+          }
+        );
 
-      socket.broadcast.emit(
-        "user:online",
-        {
+        socket.broadcast.emit("user:online", {
           userId: socket.userId,
-        }
-      );
-    } catch (error) {
-      console.error(
-        "Online status update error:",
-        error.message
-      );
-    }
+        });
+
+      } catch (error) {
+        console.error(
+          "Online status update error:",
+          error.message
+        );
+      }
+    };
 
     // ==========================================
     // JOIN CONVERSATION
@@ -88,12 +148,106 @@ const initializeSocket = (server) => {
 
     socket.on(
       "join:conversation",
+      async (conversationId) => {
+        try {
+          if (!conversationId) return;
+
+          const conversation =
+            await Conversation.findById(
+              conversationId
+            );
+
+          if (
+            !conversation ||
+            !isConversationParticipant(
+              conversation,
+              socket.userId
+            )
+          ) {
+            socket.emit("message:error", {
+              message: "Unauthorized conversation access",
+            });
+
+            return;
+          }
+
+          socket.join(String(conversationId));
+
+          console.log(
+            `User ${socket.userId} joined conversation ${conversationId}`
+          );
+
+        } catch (error) {
+          console.error(
+            "Join conversation error:",
+            error.message
+          );
+        }
+      }
+    );
+
+    // ==========================================
+    // LEAVE CONVERSATION
+    // ==========================================
+
+    socket.on(
+      "leave:conversation",
       (conversationId) => {
-        socket.join(conversationId);
+        if (!conversationId) return;
+
+        socket.leave(String(conversationId));
 
         console.log(
-          `User ${socket.userId} joined conversation ${conversationId}`
+          `User ${socket.userId} left conversation ${conversationId}`
         );
+      }
+    );
+
+    // ==========================================
+    // TYPING START
+    // ==========================================
+
+    socket.on(
+      "typing:start",
+      ({ conversationId } = {}) => {
+
+        if (
+          !conversationId ||
+          !socket.rooms.has(String(conversationId))
+        ) {
+          return;
+        }
+
+        socket
+          .to(String(conversationId))
+          .emit("typing:start", {
+            conversationId,
+            userId: socket.userId,
+          });
+      }
+    );
+
+    // ==========================================
+    // TYPING STOP
+    // ==========================================
+
+    socket.on(
+      "typing:stop",
+      ({ conversationId } = {}) => {
+
+        if (
+          !conversationId ||
+          !socket.rooms.has(String(conversationId))
+        ) {
+          return;
+        }
+
+        socket
+          .to(String(conversationId))
+          .emit("typing:stop", {
+            conversationId,
+            userId: socket.userId,
+          });
       }
     );
 
@@ -103,8 +257,9 @@ const initializeSocket = (server) => {
 
     socket.on(
       "send:message",
-      async (data) => {
+      async (data = {}) => {
         try {
+
           const {
             conversationId,
             text,
@@ -112,7 +267,8 @@ const initializeSocket = (server) => {
 
           if (
             !conversationId ||
-            !text?.trim()
+            typeof text !== "string" ||
+            !text.trim()
           ) {
             return;
           }
@@ -124,85 +280,168 @@ const initializeSocket = (server) => {
             );
 
           if (!conversation) {
-            socket.emit(
-              "message:error",
-              {
-                message:
-                  "Conversation not found",
-              }
-            );
+            socket.emit("message:error", {
+              message: "Conversation not found",
+            });
 
             return;
           }
 
-          // Check participant
-          const isParticipant =
-            conversation.participants.some(
-              (participant) =>
-                participant.toString() ===
-                socket.userId.toString()
-            );
-
-          if (!isParticipant) {
-            socket.emit(
-              "message:error",
-              {
-                message:
-                  "You are not a participant in this conversation",
-              }
-            );
+          // Verify participant
+          if (
+            !isConversationParticipant(
+              conversation,
+              socket.userId
+            )
+          ) {
+            socket.emit("message:error", {
+              message:
+                "You are not a participant in this conversation",
+            });
 
             return;
           }
 
           // Create message
-          const message =
-            await Message.create({
-              conversation:
-                conversationId,
+          const message = await Message.create({
+            conversation: conversationId,
+            sender: socket.userId,
+            text: text.trim(),
+            messageType: "text",
+          });
 
-              sender:
-                socket.userId,
-
-              text: text.trim(),
-
-              messageType: "text",
-            });
-
-          // Update last message
-          conversation.lastMessage =
-            message._id;
+          // Update conversation
+          conversation.lastMessage = message._id;
 
           await conversation.save();
 
-          // Populate sender
+          // Populate sender information
           const populatedMessage =
             await message.populate(
               "sender",
               "name email profilePicture"
             );
 
-          // Send to everyone in room
-          io.to(conversationId).emit(
+          // Send message to both participants
+          // through their personal rooms
+          const participantRooms =
+            conversation.participants.map(
+              (participant) =>
+                getUserRoom(
+                  participant._id || participant
+                )
+            );
+
+          io.to(participantRooms).emit(
             "receive:message",
             populatedMessage
           );
 
+          // Notify both participants to refresh sidebar
+          notifyConversationUpdate(conversation);
+
           console.log(
             `📤 Message sent by ${socket.userId} in ${conversationId}`
           );
+
+          console.log(
+            `🔄 Conversation updated: ${conversationId}`
+          );
+
         } catch (error) {
           console.error(
             "Socket message error:",
             error.message
           );
 
-          socket.emit(
-            "message:error",
+          socket.emit("message:error", {
+            message: "Failed to send message",
+          });
+        }
+      }
+    );
+
+    // ==========================================
+    // MESSAGE READ RECEIPTS
+    // ==========================================
+
+    socket.on(
+      "message:seen",
+      async ({ conversationId } = {}) => {
+        try {
+
+          if (!conversationId) return;
+
+          const conversation =
+            await Conversation.findById(
+              conversationId
+            );
+
+          if (!conversation) return;
+
+          if (
+            !isConversationParticipant(
+              conversation,
+              socket.userId
+            )
+          ) {
+            return;
+          }
+
+          // Mark incoming messages as seen
+          const result = await Message.updateMany(
             {
-              message:
-                "Failed to send message",
+              conversation: conversationId,
+              sender: {
+                $ne: socket.userId,
+              },
+              seen: false,
+            },
+            {
+              $set: {
+                seen: true,
+              },
             }
+          );
+
+          console.log(
+            "Read receipt database result:",
+            {
+              matchedCount: result.matchedCount,
+              modifiedCount: result.modifiedCount,
+            }
+          );
+
+          // Send read receipts to both participants
+          const participantRooms =
+            conversation.participants.map(
+              (participant) =>
+                getUserRoom(
+                  participant._id || participant
+                )
+            );
+
+          io.to(participantRooms).emit(
+            "messages:seen",
+            {
+              conversationId,
+              userId: socket.userId,
+            }
+          );
+
+          // Refresh sidebar if unread messages changed
+          if (result.modifiedCount > 0) {
+            notifyConversationUpdate(conversation);
+
+            console.log(
+              `✅ Unread messages cleared: ${conversationId}`
+            );
+          }
+
+        } catch (error) {
+          console.error(
+            "Message seen error:",
+            error.message
           );
         }
       }
@@ -212,42 +451,53 @@ const initializeSocket = (server) => {
     // DISCONNECT
     // ==========================================
 
-    socket.on(
-      "disconnect",
-      async () => {
+    socket.on("disconnect", async () => {
+      try {
+
         console.log(
           `🔴 User disconnected: ${socket.userId}`
         );
 
-        try {
-          const lastSeen =
-            new Date();
+        // Check if user has other active sockets
+        const activeSockets = await io
+          .in(userRoom)
+          .fetchSockets();
 
-          await User.findByIdAndUpdate(
-            socket.userId,
-            {
-              isOnline: false,
-              lastSeen,
-            }
+        if (activeSockets.length > 0) {
+
+          console.log(
+            `User ${socket.userId} is still connected on another tab`
           );
 
-          socket.broadcast.emit(
-            "user:offline",
-            {
-              userId:
-                socket.userId,
-
-              lastSeen,
-            }
-          );
-        } catch (error) {
-          console.error(
-            "Offline status update error:",
-            error.message
-          );
+          return;
         }
+
+        const lastSeen = new Date();
+
+        await User.findByIdAndUpdate(
+          socket.userId,
+          {
+            isOnline: false,
+            lastSeen,
+          }
+        );
+
+        socket.broadcast.emit("user:offline", {
+          userId: socket.userId,
+          lastSeen,
+        });
+
+      } catch (error) {
+        console.error(
+          "Offline status update error:",
+          error.message
+        );
       }
-    );
+    });
+
+    // Update presence after registering socket listeners
+    markUserOnline();
+
   });
 
   return io;
