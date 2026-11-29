@@ -33,6 +33,3 @@ const startServer = async () => {
 
 startServer();
 
-//XNO25riU1WsmmO9Z
-//akashc0023_db_user
-//eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2YjBhYTJiYmNiNWI4MDY1YjViZDI3NWUiLCJpYXQiOjE3OTU5NzMzMzIsImV4cCI6MTc5NjU3ODEzMn0.uVkCnCAHaqaqFx2jP4oyANvAvz7SLZsPQSqFk5erRuc
