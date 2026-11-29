@@ -1,16 +1,32 @@
 
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 
 const User = require("../models/User");
 const Message = require("../models/Message");
 const Conversation = require("../models/Conversation");
 
 const initializeSocket = (server) => {
+
+  const allowedOrigins = [
+    "http://localhost:3000",
+    process.env.FRONTEND_URL,
+  ].filter(Boolean);
+
   const io = new Server(server, {
     cors: {
-      origin: "*",
+      origin: allowedOrigins,
       methods: ["GET", "POST"],
+    },
+
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+
+      const isAllowed =
+        !origin || allowedOrigins.includes(origin);
+
+      callback(null, isAllowed);
     },
   });
 
@@ -71,10 +87,16 @@ const initializeSocket = (server) => {
 
       const decoded = jwt.verify(
         token,
-        process.env.JWT_SECRET
+        process.env.JWT_SECRET,
+        {
+          algorithms: ["HS256"],
+        }
       );
 
-      if (!decoded.userId) {
+      if (
+        !decoded.userId ||
+        !mongoose.isObjectIdOrHexString(decoded.userId)
+      ) {
         return next(new Error("Invalid user"));
       }
 

@@ -10,16 +10,37 @@ const {
 
 const protect = require("../middleware/authMiddleware");
 
+const {
+  loginLimiter,
+  registerLimiter,
+} = require("../middleware/rateLimitMiddleware");
+
 const router = express.Router();
 
-router.post("/register", registerUser);
+// ============================================
+// PUBLIC ROUTES
+// ============================================
 
-router.post("/login", loginUser);
+router.post(
+  "/register",
+  registerLimiter,
+  registerUser
+);
 
-router.get("/users", getAllUsers);
+router.post(
+  "/login",
+  loginLimiter,
+  loginUser
+);
 
-router.get("/user/:id", getUserById);
+// ============================================
+// PROTECTED ROUTES
+// ============================================
 
 router.get("/me", protect, getMe);
+
+router.get("/users", protect, getAllUsers);
+
+router.get("/user/:id", protect, getUserById);
 
 module.exports = router;

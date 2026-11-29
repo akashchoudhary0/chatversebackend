@@ -6,6 +6,8 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      minlength: 2,
+      maxlength: 50,
     },
 
     email: {
@@ -14,12 +16,13 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      maxlength: 254,
     },
 
     password: {
       type: String,
       required: true,
-      minlength: 6,
+      select: false,
     },
 
     profilePicture: {
@@ -30,6 +33,7 @@ const userSchema = new mongoose.Schema(
     status: {
       type: String,
       default: "Hey there! I am using ChatVerse.",
+      maxlength: 150,
     },
 
     isOnline: {
