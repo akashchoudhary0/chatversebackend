@@ -9,6 +9,7 @@ const {
 const authRoutes = require("./routes/authRoutes");
 const conversationRoutes = require("./routes/conversationRoutes");
 const messageRoutes = require("./routes/messageRoutes");
+const callRoutes = require("./routes/callRoutes");
 
 const app = express();
 
@@ -59,6 +60,14 @@ app.use("/api", apiLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/conversations", conversationRoutes);
 app.use("/api/messages", messageRoutes);
+app.use("/api/calls", callRoutes);
+
+app.get("/api/test-calls", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "Call API test working",
+    });
+});
 
 // ============================================
 // HEALTH CHECK

@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const Message = require("../models/Message");
 const Conversation = require("../models/Conversation");
+const createCallSocket = require("./callSocket");
 
 const initializeSocket = (server) => {
 
@@ -29,6 +30,8 @@ const initializeSocket = (server) => {
       callback(null, isAllowed);
     },
   });
+
+  const registerCallSocket = createCallSocket(io);
 
   // ============================================
   // HELPER: PERSONAL USER ROOM
@@ -131,8 +134,9 @@ const initializeSocket = (server) => {
     // ==========================================
 
     const userRoom = getUserRoom(socket.userId);
-
     socket.join(userRoom);
+
+    registerCallSocket(socket);
 
     console.log(
       `👤 Joined personal room: ${userRoom}`
